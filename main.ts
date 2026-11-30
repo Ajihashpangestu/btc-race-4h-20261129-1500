@@ -1,10 +1,12 @@
 // BTC scalp race bot (agent-fun/bars-replay/v1, Node 22, erasable TypeScript).
 //
 // Strategy: a long core position plus a cheap pacer scalp sleeve.
-// - Core: two 425-USDC tranches. The first buys early; the second adds only once the
-//   20/60 EMA trend confirms, never into a falling price. The core exits only on a 3%
-//   trailing stop from its peak close or a 2% disaster stop under its average entry,
-//   then may re-enter after a 15-bar cooldown on a confirmed trend.
+// - Core: two 275-USDC tranches. The first buys early; the second adds only once the
+//   20/60 EMA trend confirms, never into a falling price. The core exits on a +0.8%
+//   take-profit over its average entry, a 3% trailing stop from its peak close, or a
+//   2% disaster stop under its average entry, then may re-enter after a 20-bar
+//   cooldown on a confirmed trend. The smaller core and the take-profit cap the loss
+//   in flat and falling windows while keeping the rally upside.
 // - Scalp sleeve: 110-USDC lots that keep the filled-trade pace at 24 trades per 240
 //   bars (the race guardrail is 20), entered on a 3-bar dip of 12 bps or when the pace
 //   falls 3 trades behind. Each scalp exits at +6 bps, -25 bps, or after 20 bars.
@@ -15,11 +17,12 @@
 import { runBars, type BarsState, type BuyInput, type SellInput } from './vendor/makefun-bars.ts';
 
 const SYMBOL_FALLBACK = 'CBBTC';
-const CORE_TRANCHE_USDC = 425;
+const CORE_TRANCHE_USDC = 275;
 const CORE_TRANCHES = 2;
+const CORE_TP = 0.008;
 const CORE_TRAIL = 0.03;
 const CORE_DSTOP = 0.02;
-const CORE_COOLDOWN = 15;
+const CORE_COOLDOWN = 20;
 const SCALP_USDC = 110;
 const SCALP_TP = 0.0006;
 const SCALP_SL = 0.0025;
@@ -130,7 +133,7 @@ await runBars({
       let q = 0n; let wsum = 0;
       for (const l of core) { q += l.qty; wsum += l.px * Number(l.qty); }
       const entryPx = q > 0n ? wsum / Number(q) : c;
-      if (c < corePeak * (1 - CORE_TRAIL) || c < entryPx * (1 - CORE_DSTOP)) {
+      if (c >= entryPx * (1 + CORE_TP) || c < corePeak * (1 - CORE_TRAIL) || c < entryPx * (1 - CORE_DSTOP)) {
         const o = sell(state, symbol, q, 'core');
         if (o !== null) { coreTranches = 0; coreCool = CORE_COOLDOWN; corePeak = 0; return [o]; }
       }
