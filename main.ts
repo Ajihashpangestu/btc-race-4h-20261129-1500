@@ -1,13 +1,13 @@
 // BTC scalp race bot (agent-fun/bars-replay/v1, Node 22, erasable TypeScript).
 //
 // Strategy: a long core position plus a cheap pacer scalp sleeve.
-// - Core: two 425-USDC tranches. The first buys early; the second adds on a 15-bar dip
-//   (at most -25 bps) outside a crash, or once the 20/60 EMA trend confirms. The core
-//   exits only on a 3% trailing stop from its peak close or a 2% disaster stop under
-//   its average entry, then may re-enter after a 15-bar cooldown on a confirmed trend.
-// - Scalp sleeve: 115-USDC lots that keep the filled-trade pace at 24 trades per 240
-//   bars (the race guardrail is 20), entered on a 3-bar dip of 8 bps or when the pace
-//   falls 3 trades behind. Each scalp exits at +6 bps, -25 bps, or after 15 bars.
+// - Core: two 425-USDC tranches. The first buys early; the second adds only once the
+//   20/60 EMA trend confirms, never into a falling price. The core exits only on a 3%
+//   trailing stop from its peak close or a 2% disaster stop under its average entry,
+//   then may re-enter after a 15-bar cooldown on a confirmed trend.
+// - Scalp sleeve: 110-USDC lots that keep the filled-trade pace at 24 trades per 240
+//   bars (the race guardrail is 20), entered on a 3-bar dip of 12 bps or when the pace
+//   falls 3 trades behind. Each scalp exits at +6 bps, -25 bps, or after 20 bars.
 // - Every order caps slippage at 80 bps from the deciding close. One order per reply.
 // All state comes from the bars and fills the harness sends: no clock, no environment,
 // no randomness, so two executions produce byte-identical action logs.
@@ -20,10 +20,10 @@ const CORE_TRANCHES = 2;
 const CORE_TRAIL = 0.03;
 const CORE_DSTOP = 0.02;
 const CORE_COOLDOWN = 15;
-const SCALP_USDC = 115;
+const SCALP_USDC = 110;
 const SCALP_TP = 0.0006;
 const SCALP_SL = 0.0025;
-const SCALP_MAXHOLD = 15;
+const SCALP_MAXHOLD = 20;
 const PACE_TRADES = 24;
 const PACE_BARS = 240;
 const PACE_CAP = 30;
@@ -143,8 +143,7 @@ await runBars({
       const notcrash = e60 === null || c > e60 * (1 - 0.004);
       let want = false;
       if (coreTranches === 0 && !coreEver) want = retBps(3) <= -4 || i >= 25;
-      else if (coreTranches === 0) want = up;
-      else want = (retBps(15) <= -25 && notcrash) || up;
+      else want = up;
       if (want) {
         const o = buy(state, symbol, CORE_TRANCHE_USDC, 'core');
         if (o !== null) { coreTranches++; coreEver = true; return [o]; }
@@ -154,7 +153,7 @@ await runBars({
     if (scalp === undefined && i >= 8) {
       const target = Math.min(PACE_CAP, ((i + 1) * PACE_TRADES) / PACE_BARS);
       const behind = target - trades;
-      if (behind > 0 && (retBps(3) <= -8 || behind >= 3)) {
+      if (behind > 0 && (retBps(3) <= -12 || behind >= 3)) {
         const o = buy(state, symbol, SCALP_USDC, 'scalp');
         if (o !== null) return [o];
       }
